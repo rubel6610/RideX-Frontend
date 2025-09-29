@@ -1,217 +1,234 @@
-"use client";
+"use client"
 
-import React from "react";
+import * as React from "react"
+import {
+  ColumnDef,
+  ColumnFiltersState,
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  SortingState,
+  useReactTable,
+  VisibilityState,
+} from "@tanstack/react-table"
+import { ArrowUpDown, ChevronDown, MoreHorizontal } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import {
   Table,
   TableBody,
-  TableCaption,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table";
-import { cn } from "@/lib/utils";
+} from "@/components/ui/table"
 
-/* ---------- Main DataTable Component ---------- */
-export function DataTable({ 
-  columns = [], 
-  data = [], 
-  caption = "",
-  className = "",
-  emptyMessage = "No data available",
-  ...props 
-}) {
+const data = [
+  { id: "m5gr84i9", amount: 316, status: "success", email: "ken99@example.com" },
+  { id: "3u1reuv4", amount: 242, status: "success", email: "Abe45@example.com" },
+  { id: "derv1ws0", amount: 837, status: "processing", email: "Monserrat44@example.com" },
+  { id: "5kma53ae", amount: 874, status: "success", email: "Silas22@example.com" },
+  { id: "bhqecj4p", amount: 721, status: "failed", email: "carmella@example.com" },
+]
+
+export const columns = [
+  {
+    id: "select",
+    header: ({ table }) => (
+      <Checkbox
+        checked={
+          table.getIsAllPageRowsSelected() ||
+          (table.getIsSomePageRowsSelected() && "indeterminate")
+        }
+        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+        aria-label="Select all"
+      />
+    ),
+    cell: ({ row }) => (
+      <Checkbox
+        checked={row.getIsSelected()}
+        onCheckedChange={(value) => row.toggleSelected(!!value)}
+        aria-label="Select row"
+      />
+    ),
+    enableSorting: false,
+    enableHiding: false,
+  },
+  {
+    accessorKey: "status",
+    header: "Status",
+    cell: ({ row }) => <div className="capitalize">{row.getValue("status")}</div>,
+  },
+  {
+    accessorKey: "email",
+    header: ({ column }) => (
+      <Button
+        variant="ghost"
+        onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+      >
+        Email
+        <ArrowUpDown />
+      </Button>
+    ),
+    cell: ({ row }) => <div className="lowercase">{row.getValue("email")}</div>,
+  },
+  {
+    accessorKey: "amount",
+    header: () => <div className="text-right">Amount</div>,
+    cell: ({ row }) => {
+      const amount = parseFloat(row.getValue("amount"))
+      const formatted = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+      }).format(amount)
+
+      return <div className="text-right font-medium">{formatted}</div>
+    },
+  },
+  {
+    id: "actions",
+    enableHiding: false,
+    cell: ({ row }) => {
+      const payment = row.original
+      return (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" className="h-8 w-8 p-0">
+              <span className="sr-only">Open menu</span>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => navigator.clipboard.writeText(payment.id)}>
+              Copy payment ID
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem>View customer</DropdownMenuItem>
+            <DropdownMenuItem>View payment details</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )
+    },
+  },
+]
+
+export default function DataTableDemo() {
+  const [sorting, setSorting] = React.useState([])
+  const [columnFilters, setColumnFilters] = React.useState([])
+  const [columnVisibility, setColumnVisibility] = React.useState({})
+  const [rowSelection, setRowSelection] = React.useState({})
+
+  const table = useReactTable({
+    data,
+    columns,
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    getCoreRowModel: getCoreRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    onColumnVisibilityChange: setColumnVisibility,
+    onRowSelectionChange: setRowSelection,
+    state: {
+      sorting,
+      columnFilters,
+      columnVisibility,
+      rowSelection,
+    },
+  })
+
   return (
-    <div className={cn("w-full overflow-auto", className)} {...props}>
-      <Table>
-        {/* Caption */}
-        {caption && <TableCaption>{caption}</TableCaption>}
-
-        {/* Header */}
-        <TableHeader>
-          <TableRow>
-            {columns.map((col, idx) => (
-              <TableHead
-                key={idx}
-                className={getAlignmentClass(col.align)}
+    <div className="w-full">
+      <div className="flex items-center py-4">
+        <Input
+          placeholder="Filter emails..."
+          value={(table.getColumn("email")?.getFilterValue() ?? "")}
+          onChange={(event) => table.getColumn("email")?.setFilterValue(event.target.value)}
+          className="max-w-sm"
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" className="ml-auto">
+              Columns <ChevronDown />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {table.getAllColumns().filter(column => column.getCanHide()).map(column => (
+              <DropdownMenuCheckboxItem
+                key={column.id}
+                className="capitalize"
+                checked={column.getIsVisible()}
+                onCheckedChange={(value) => column.toggleVisibility(!!value)}
               >
-                {col.header}
-              </TableHead>
+                {column.id}
+              </DropdownMenuCheckboxItem>
             ))}
-          </TableRow>
-        </TableHeader>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
 
-        {/* Body */}
-        <TableBody>
-          {data.length > 0 ? (
-            data.map((row, rowIndex) => (
-              <TableRow key={rowIndex}>
-                {columns.map((col, colIndex) => (
-                  <TableCell
-                    key={colIndex}
-                    className={getAlignmentClass(col.align)}
-                  >
-                    {row[col.accessor] || "-"}
-                  </TableCell>
+      <div className="overflow-hidden rounded-md border">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map(headerGroup => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map(header => (
+                  <TableHead key={header.id}>
+                    {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
                 ))}
               </TableRow>
-            ))
-          ) : (
-            <TableRow>
-              <TableCell 
-                colSpan={columns.length} 
-                className="text-center py-8 text-muted-foreground"
-              >
-                {emptyMessage}
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-
-        {/* Footer */}
-        {columns.some(col => col.footer) && (
-          <TableFooter>
-            <TableRow>
-              {columns.map((col, idx) => (
-                <TableCell
-                  key={idx}
-                  className={getAlignmentClass(col.align)}
-                >
-                  {col.footer
-                    ? typeof col.footer === "function"
-                      ? col.footer(data)
-                      : col.footer
-                    : null}
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.length ? (
+              table.getRowModel().rows.map(row => (
+                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
+                  {row.getVisibleCells().map(cell => (
+                    <TableCell key={cell.id}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-24 text-center">
+                  No results.
                 </TableCell>
-              ))}
-            </TableRow>
-          </TableFooter>
-        )}
-      </Table>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <div className="flex items-center justify-end space-x-2 py-4">
+        <div className="text-muted-foreground flex-1 text-sm">
+          {table.getFilteredSelectedRowModel().rows.length} of {table.getFilteredRowModel().rows.length} row(s) selected.
+        </div>
+        <div className="space-x-2">
+          <Button variant="outline" size="sm" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
+            Previous
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}>
+            Next
+          </Button>
+        </div>
+      </div>
     </div>
-  );
+  )
 }
-
-/* ---------- Helper Function ---------- */
-function getAlignmentClass(align) {
-  switch (align) {
-    case "right":
-      return "text-right";
-    case "center":
-      return "text-center";
-    default:
-      return "text-left";
-  }
-}
-
-/* ---------- Usage Examples ---------- */
-
-// Example 1: Basic Table
-export function InvoiceTable() {
-  const columns = [
-    { header: "Invoice", accessor: "invoice" },
-    { header: "Status", accessor: "status", align: "center" },
-    { header: "Amount", accessor: "amount", align: "right", footer: "Total" },
-  ];
-
-  const data = [
-    { invoice: "INV001", status: "Paid", amount: "$250.00" },
-    { invoice: "INV002", status: "Pending", amount: "$150.00" },
-  ];
-
-  return (
-    <DataTable
-      columns={columns}
-      data={data}
-      caption="Recent Invoices"
-    />
-  );
-}
-
-// Example 2: User Management Table
-export function UserTable() {
-  const userColumns = [
-    { header: "Name", accessor: "name" },
-    { header: "Email", accessor: "email" },
-    { header: "Role", accessor: "role", align: "center" },
-    { header: "Status", accessor: "status", align: "center" },
-    { header: "Join Date", accessor: "joinDate", align: "center" },
-  ];
-
-  const userData = [
-    { name: "John Doe", email: "john@example.com", role: "Admin", status: "Active", joinDate: "2024-01-15" },
-    { name: "Jane Smith", email: "jane@example.com", role: "User", status: "Inactive", joinDate: "2024-02-20" },
-  ];
-
-  return (
-    <DataTable
-      columns={userColumns}
-      data={userData}
-      caption="User Management"
-      className="mt-4"
-    />
-  );
-}
-
-// Example 3: Product Table with Custom Footer
-export function ProductTable() {
-  const productColumns = [
-    { header: "Product", accessor: "product" },
-    { header: "Category", accessor: "category", align: "center" },
-    { 
-      header: "Price", 
-      accessor: "price", 
-      align: "right",
-      footer: (data) => `Total: $${data.reduce((sum, item) => sum + parseFloat(item.price.replace('$', '')), 0).toFixed(2)}`
-    },
-    { 
-      header: "Stock", 
-      accessor: "stock", 
-      align: "right",
-      footer: (data) => `Avg: ${(data.reduce((sum, item) => sum + item.stock, 0) / data.length).toFixed(1)}`
-    },
-  ];
-
-  const productData = [
-    { product: "Laptop", category: "Electronics", price: "$999.99", stock: 15 },
-    { product: "Mouse", category: "Electronics", price: "$29.99", stock: 50 },
-  ];
-
-  return (
-    <DataTable
-      columns={productColumns}
-      data={productData}
-      caption="Product Inventory"
-      emptyMessage="No products found"
-    />
-  );
-}
-
-// Example 4: Simple Usage in any component
-export function MyComponent() {
-  const myData = [
-    { id: 1, task: "Design Homepage", priority: "High", due: "2024-12-31" },
-    { id: 2, task: "Fix Login Bug", priority: "Medium", due: "2024-12-25" },
-  ];
-
-  const myColumns = [
-    { header: "Task", accessor: "task" },
-    { header: "Priority", accessor: "priority", align: "center" },
-    { header: "Due Date", accessor: "due", align: "center" },
-  ];
-
-  return (
-    <div>
-      <h2 className="text-xl font-bold mb-4">My Tasks</h2>
-      <DataTable
-        columns={myColumns}
-        data={myData}
-        emptyMessage="No tasks assigned"
-      />
-    </div>
-  );
-}
-
-/* ---------- Default Export ---------- */
-export default DataTable;
