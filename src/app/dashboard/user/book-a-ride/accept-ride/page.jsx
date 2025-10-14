@@ -20,6 +20,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/app/hooks/AuthProvider";
 import dynamic from "next/dynamic";
+import ChatModal from "@/components/Shared/ChatModal";
 
 // Dynamically import map component to prevent SSR issues
 const LiveTrackingMap = dynamic(
@@ -44,10 +45,11 @@ const rideTypeIcon = {
   Car: Car,
 };
 
-export default function SearchingPage() {
+export default function AcceptRidePage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   // Extract ride details from URL query parameters
   const pickup = searchParams.get("pickup") || "";
@@ -132,8 +134,8 @@ export default function SearchingPage() {
                   <h2 className="text-xl font-bold">Your {type} is on the way</h2>
                   <p className="text-background text-sm">
                     Track your ride in real-time
-                  </p>
-                </div>
+          </p>
+        </div>
               </div>
 
               {/* ETA and Mode */}
@@ -226,8 +228,8 @@ export default function SearchingPage() {
                     </div>
                   </div>
                 </div>
-
-                <div className="grid grid-cols-1">
+                {/* Vehicle Information */}
+                <div className="grid grid-cols-1 space-y-3">
                   <h5 className="my-2 text-sm font-semibold text-muted-foreground uppercase">
                     Vehicle Information
                   </h5>
@@ -270,24 +272,33 @@ export default function SearchingPage() {
                 </div>
               </div>
               
-              {/* Buttons */}
-              <div className="space-y-3">
-                <Button className="w-full bg-gradient-to-r from-primary to-accent text-white hover:opacity-90 h-12 text-base font-semibold shadow-lg">
-                  <Phone className="w-5 h-5 mr-2" />
-                  Chat with {riderInfo.fullName.split(" ")[0]}
-                </Button>
+               {/* Buttons */}
+               <div className="space-y-3">
+                 <Button 
+                   onClick={() => setIsChatOpen(true)}
+                   className="w-full bg-gradient-to-r from-primary to-accent text-white hover:opacity-90 h-12 text-base font-semibold shadow-lg"
+                 >
+                   <Phone className="w-5 h-5 mr-2" />
+                   Chat with Rider
+                 </Button>
 
-                <Button className="w-full bg-gradient-to-r from-red-500 to-red-600 text-white hover:opacity-90 h-12 text-base font-semibold shadow-lg">
-                  <X className="w-5 h-5 mr-2" />
-                  Cancel Ride
-                </Button>
-
+                {/* TODO: should be conditional */}
                 <Button
                   onClick={handlePayment}
                   className="w-full bg-gradient-to-r from-green-600 to-green-700 text-white hover:opacity-90 h-12 text-base font-semibold shadow-lg"
                 >
                   <DollarSign className="w-5 h-5 mr-2" />
                   Complete Ride
+                </Button>
+                <Button
+                  className="w-full bg-gradient-to-r from-green-600 to-green-700 text-white hover:opacity-90 h-12 text-base font-semibold shadow-lg"
+                >
+                  <DollarSign className="w-5 h-5 mr-2" />
+                  Leave a review
+                </Button>
+                <Button className="w-full bg-gradient-to-r from-red-500 to-red-600 text-white hover:opacity-90 h-12 text-base font-semibold shadow-lg">
+                  <X className="w-5 h-5 mr-2" />
+                  Cancel Ride
                 </Button>
               </div>
             </div>
@@ -354,14 +365,22 @@ export default function SearchingPage() {
                     <span className="text-sm font-semibold text-green-700">
                       {promo}
                     </span>
-                  </div>
+          </div>
                   <span className="text-xs text-green-600">Applied</span>
-                </div>
+          </div>
               )}
-            </div>
+          </div>
           </div>
         </div>
       </div>
+
+      {/* Chat Modal */}
+      <ChatModal
+        open={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        riderName={riderInfo.fullName}
+        riderVehicle={`${riderInfo.vehicleType} - ${riderInfo.vehicleRegisterNumber}`}
+      />
     </div>
   );
 }
