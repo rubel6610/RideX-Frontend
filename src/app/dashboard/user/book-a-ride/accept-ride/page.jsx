@@ -86,6 +86,29 @@ function AcceptRideContent() {
     coordinates: [90.4125, 23.8103], // Fallback to Dhaka
   });
   const [calculatedEta, setCalculatedEta] = useState(null);
+  const [pickupAddress, setPickupAddress] = useState("");
+  const [dropAddress, setDropAddress] = useState("");
+
+  // Geocoding function to convert coordinates to address
+  const reverseGeocode = async (lat, lng) => {
+    try {
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`
+      );
+      const data = await response.json();
+      
+      if (data && data.display_name) {
+        // Extract meaningful parts of the address
+        const addressParts = data.display_name.split(', ');
+        // Take first 3 parts for a cleaner address
+        return addressParts.slice(0, 3).join(', ');
+      }
+      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    } catch (error) {
+      console.error('Reverse geocoding failed:', error);
+      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    }
+  };
 
   // Calculate distance between two points using Haversine formula
   const calculateDistance = (lat1, lng1, lat2, lng2) => {
@@ -100,11 +123,11 @@ function AcceptRideContent() {
   };
 
   // Calculate ETA based on distance and vehicle type
-  const calculateETA = (distance) => {
+  const calculateETA = (distance, vehicleType = 'bike') => {
     if (!distance || distance <= 0) return null;
     
     let avgSpeed; // Average speed in km/h
-    switch (type.toLowerCase()) {
+    switch (vehicleType.toLowerCase()) {
       case 'bike':
         avgSpeed = 60; // Bike average speed
         break;
@@ -192,6 +215,11 @@ function AcceptRideContent() {
           if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
             setPickupLocation({ lat, lng });
             console.log("✅ Pickup location set from coordinates:", { lat, lng });
+            
+            // Convert coordinates to address
+            const address = await reverseGeocode(lat, lng);
+            setPickupAddress(address);
+            console.log("✅ Pickup address:", address);
           } else {
             console.warn("❌ Invalid pickup coordinates:", { lat, lng });
           }
@@ -205,6 +233,7 @@ function AcceptRideContent() {
               const lat = parseFloat(data[0].lat);
               const lng = parseFloat(data[0].lon);
               setPickupLocation({ lat, lng });
+              setPickupAddress(pickup); // Use the original address string
               console.log("✅ Pickup location set from geocoding:", { lat, lng });
             } else {
               console.warn("❌ No coordinates found for address:", pickup);
@@ -262,7 +291,7 @@ function AcceptRideContent() {
                 pickupLocation.lat,
                 pickupLocation.lng
               );
-              const eta = calculateETA(distance);
+              const eta = calculateETA(distance, urlParams.vehicleType || 'bike');
               setCalculatedEta(eta);
               console.log('📏 Distance & ETA calculated:', { distance: distance.toFixed(2) + ' km', eta });
             }
@@ -511,7 +540,7 @@ function AcceptRideContent() {
                         Pickup Location
                       </p>
                       <p className="text-sm font-semibold text-foreground line-clamp-2">
-                        {pickup || "Setting pickup..."}
+                        {pickupAddress || pickup || "Setting pickup..."}
                       </p>
                     </div>
                   </div>
@@ -525,7 +554,7 @@ function AcceptRideContent() {
                         Drop Location
                       </p>
                       <p className="text-sm font-semibold text-foreground line-clamp-2">
-                        {drop || "Setting destination..."}
+                        {dropAddress || drop || "Setting destination..."}
                       </p>
                     </div>
                   </div>
