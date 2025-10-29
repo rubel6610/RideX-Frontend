@@ -47,6 +47,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/app/hooks/AuthProvider";
 import dynamic from "next/dynamic";
 import ChatModal from "@/components/Shared/ChatModal";
+import { initSocket } from "@/components/Shared/socket/socket";
 
 // Dynamically import map component to prevent SSR issues
 const LiveTrackingMap = dynamic(
@@ -81,19 +82,148 @@ function AcceptRideContent() {
   const [liveEta, setLiveEta] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [urlParams, setUrlParams] = useState({});
+  const [riderLocation, setRiderLocation] = useState({
+    type: "Point",
+    coordinates: [90.4125, 23.8103], // Fallback to Dhaka
+  });
+  const [calculatedEta, setCalculatedEta] = useState(null);
+  const [pickupAddress, setPickupAddress] = useState("");
+  const [dropAddress, setDropAddress] = useState("");
+
+  // Initialize Socket.IO for real-time chat notifications
+  useEffect(() => {
+    if (!user?.id || !urlParams.rideId) return;
+
+    try {
+      const socket = initSocket(user.id, false);
+      
+      // Join ride chat room
+      socket.emit('join_ride_chat', {
+        rideId: urlParams.rideId,
+        userId: user.id,
+        userType: 'user'
+      });
+      console.log('User joined ride chat room:', urlParams.rideId);
+
+      // Listen for chat messages from rider (auto-open chat modal)
+      socket.on('receive_ride_message', (data) => {
+        console.log('Chat message received in accept-ride:', data);
+        if (data.rideId === urlParams.rideId && data.message.senderType === 'rider') {
+          // Auto-open chat modal when rider sends message
+          setIsChatOpen(true);
+          toast.info('New message from rider', {
+            description: data.message.text.substring(0, 50) + (data.message.text.length > 50 ? "..." : ""),
+            duration: 3000,
+          });
+        }
+      });
+
+      // Also listen for new_message_notification (when rider sends from ongoing-ride)
+      socket.on('new_message_notification', (data) => {
+        console.log('New message notification received:', data);
+        if (data.rideId === urlParams.rideId) {
+          // Auto-open chat modal when rider sends message
+          setIsChatOpen(true);
+          toast.info('New message from rider', {
+            description: data.message || "You have a new message",
+            duration: 3000,
+          });
+        }
+      });
+
+      return () => {
+        socket.off('receive_ride_message');
+        socket.off('new_message_notification');
+        socket.emit('leave_ride_chat', {
+          rideId: urlParams.rideId,
+          userId: user.id,
+          userType: 'user'
+        });
+      };
+    } catch (error) {
+      console.error('Error initializing socket for chat:', error);
+    }
+  }, [user, urlParams.rideId]);
+
+  // Geocoding function to convert coordinates to address
+  const reverseGeocode = async (lat, lng) => {
+    try {
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`
+      );
+      const data = await response.json();
+      
+      if (data && data.display_name) {
+        // Extract meaningful parts of the address
+        const addressParts = data.display_name.split(', ');
+        // Take first 3 parts for a cleaner address
+        return addressParts.slice(0, 3).join(', ');
+      }
+      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    } catch (error) {
+      console.error('Reverse geocoding failed:', error);
+      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    }
+  };
+
+  // Calculate distance between two points using Haversine formula
+  const calculateDistance = (lat1, lng1, lat2, lng2) => {
+    const R = 6371; // Earth's radius in kilometers
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLng/2) * Math.sin(dLng/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c; // Distance in kilometers
+  };
+
+  // Calculate ETA based on distance and vehicle type
+  const calculateETA = (distance, vehicleType = 'bike') => {
+    if (!distance || distance <= 0) return null;
+    
+    let avgSpeed; // Average speed in km/h
+    switch (vehicleType.toLowerCase()) {
+      case 'bike':
+        avgSpeed = 60; // Bike average speed
+        break;
+      case 'car':
+        avgSpeed = 80; // Car average speed
+        break;
+      case 'cng':
+        avgSpeed = 70; // cng average speed
+        break;
+      default:
+        avgSpeed = 60; // Default speed
+    }
+    
+    const timeInHours = distance / avgSpeed;
+    const timeInMinutes = Math.round(timeInHours * 60);
+    
+    if (timeInMinutes < 60) {
+      return `${timeInMinutes} min`;
+    } else {
+      const hours = Math.floor(timeInMinutes / 60);
+      const minutes = timeInMinutes % 60;
+      return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    }
+  };
 
   // Parse pickup and drop locations from URL parameters
   useEffect(() => {
-    if (!searchParams) {
-      setIsLoading(false);
-      return;
-    }
+    const parseLocations = async () => {
+      if (!searchParams) {
+        console.warn("❌ searchParams is null/undefined");
+        setIsLoading(false);
+        return;
+      }
 
-    try {
+      try {
       // Create a safe copy of searchParams to avoid read-only issues
       const params = new URLSearchParams(searchParams.toString());
       const pickup = params.get("pickup") || "";
       const drop = params.get("drop") || "";
+      
       
       
       
@@ -126,16 +256,42 @@ function AcceptRideContent() {
       
       setUrlParams(allParams);
       
-      // Parse pickup location
-      if (pickup && pickup.includes(",")) {
+      // Parse pickup location - handle both coordinates and address
+      if (pickup) {
         const coords = pickup.split(",");
+        
+        // Check if it's coordinates (lat,lng) or address string
         if (coords.length === 2) {
           const lat = parseFloat(coords[0]);
           const lng = parseFloat(coords[1]);
           if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
             setPickupLocation({ lat, lng });
+            
+            // Convert coordinates to address
+            const address = await reverseGeocode(lat, lng);
+            setPickupAddress(address);
+          } else {
+            console.warn("❌ Invalid pickup coordinates:", { lat, lng });
+          }
+        } else {
+          // It's an address string, use geocoding
+          try {
+            const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(pickup)}&limit=1`);
+            const data = await response.json();
+            if (data && data.length > 0) {
+              const lat = parseFloat(data[0].lat);
+              const lng = parseFloat(data[0].lon);
+              setPickupLocation({ lat, lng });
+              setPickupAddress(pickup); // Use the original address string
+            } else {
+              console.warn("❌ No coordinates found for address:", pickup);
+            }
+          } catch (error) {
+            console.error("❌ Geocoding failed:", error);
           }
         }
+      } else {
+        console.warn("❌ No pickup parameter:", pickup);
       }
       
       // Parse drop location
@@ -157,7 +313,47 @@ function AcceptRideContent() {
     } finally {
       setIsLoading(false);
     }
+    };
+
+    parseLocations();
   }, [searchParams]);
+
+  // Fetch rider's real-time location
+  useEffect(() => {
+    const fetchRiderLocation = async () => {
+      try {
+        if (!urlParams.riderId) return;
+        
+        const response = await fetch(`${process.env.NEXT_PUBLIC_SERVER_BASE_URL}/api/rider/${urlParams.riderId}`);
+        if (response.ok) {
+          const riderData = await response.json();
+          if (riderData.location && riderData.location.coordinates) {
+            setRiderLocation(riderData.location);
+            
+            // Calculate ETA if pickup location is available
+            if (pickupLocation && pickupLocation.lat && pickupLocation.lng) {
+              const distance = calculateDistance(
+                riderData.location.coordinates[1], // lat
+                riderData.location.coordinates[0], // lng
+                pickupLocation.lat,
+                pickupLocation.lng
+              );
+              const eta = calculateETA(distance, urlParams.vehicleType || 'bike');
+              setCalculatedEta(eta);
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch rider location:', error);
+      }
+    };
+
+    // Fetch immediately and then every 5 seconds
+    fetchRiderLocation();
+    const interval = setInterval(fetchRiderLocation, 5000);
+
+    return () => clearInterval(interval);
+  }, [urlParams.riderId]);
 
   // Early return if still loading or searchParams is not available
   if (isLoading || !searchParams) {
@@ -201,19 +397,17 @@ function AcceptRideContent() {
   // Set vehicle icon
   const VehicleIcon = rideTypeIcon[type] || Bike;
 
-  // Rider information fetched from URL
-  const riderInfo ={
+  const riderInfo = {
     fullName: riderName || "N/A",
     email: riderEmail || "",
     vehicleType: vehicleType || type,
     vehicleModel: vehicleModel || "Unknown Model",
     vehicleRegisterNumber: vehicleRegisterNumber || "N/A",
     status: "On the way",
-    location: {
-      type: "Point",
-      coordinates: [90.4125, 23.8103],
-    },
+    location: riderLocation,
   };
+
+  
 
   // ✅ Updated Complete Ride Handler with enhanced error protection
   const handleCompleteRide = () => {
@@ -314,10 +508,10 @@ function AcceptRideContent() {
                 </div>
                 <div>
                   <h2 className="text-xl font-bold">
-                    {liveEta ? `Your captain is on the way to pickup (${liveEta})` : eta ? `Your captain is on the way to pickup (${eta})` : `Your ${type} is on the way`}
+                    {calculatedEta ? `Your captain is on the way to pickup (${calculatedEta})` : liveEta ? `Your captain is on the way to pickup (${liveEta})` : eta ? `Your captain is on the way to pickup (${eta})` : `Your ${type} is on the way`}
                   </h2>
                   <p className="text-background text-sm">
-                    {liveEta || eta ? "Captain will reach your pickup location soon" : "Track your ride in real-time"}
+                    {calculatedEta || liveEta || eta ? "Captain will reach your pickup location soon" : "Track your ride in real-time"}
                   </p>
                 </div>
               </div>
@@ -392,7 +586,7 @@ function AcceptRideContent() {
                         Pickup Location
                       </p>
                       <p className="text-sm font-semibold text-foreground line-clamp-2">
-                        {pickup || "Setting pickup..."}
+                        {pickupAddress || pickup || "Setting pickup..."}
                       </p>
                     </div>
                   </div>
@@ -406,7 +600,7 @@ function AcceptRideContent() {
                         Drop Location
                       </p>
                       <p className="text-sm font-semibold text-foreground line-clamp-2">
-                        {drop || "Setting destination..."}
+                        {dropAddress || drop || "Setting destination..."}
                       </p>
                     </div>
                   </div>
